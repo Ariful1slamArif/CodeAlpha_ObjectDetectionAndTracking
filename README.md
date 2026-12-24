@@ -133,7 +133,7 @@ Run it on your computer:
 streamlit run webapp/app.py
 ```
 
-It uses the same YOLO26 nano model in ONNX format. Without PyTorch, the server needed about 400 MB of memory at its peak on my laptop. Every visitor gets a private folder, which is deleted 30 minutes after it was last used. Camera footage is never saved for download, visitors can only open cameras from a fixed list, and two analyses can run at the same time.
+It uses the same YOLO26 nano model in ONNX format. Without PyTorch, the server stayed under 400 MB of memory while running live cameras on my laptop. Every visitor gets a private folder, which is deleted 30 minutes after it was last used. Camera footage is never saved for download, visitors can only open cameras from a fixed list, and two analyses can run at the same time.
 
 <details>
 <summary>Host your own copy for free</summary>
