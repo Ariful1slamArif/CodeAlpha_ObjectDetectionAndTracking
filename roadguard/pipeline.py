@@ -52,7 +52,7 @@ class RoadGuardPipeline:
         self.store = store
         self.run_id = store.start_run(source.name, self.config.camera) if store else None
         self._durations: deque[float] = deque(maxlen=30)
-        self._last_sample = float("-inf")
+        self._last_sample = 0.0  # no track is confirmed yet at t=0
 
     @property
     def fps(self) -> float:
