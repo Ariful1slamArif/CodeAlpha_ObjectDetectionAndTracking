@@ -15,3 +15,7 @@ class ConfigError(RoadGuardError):
 
 class WeightsError(RoadGuardError):
     """The model weights cannot be found or loaded."""
+
+
+class OutputError(RoadGuardError):
+    """The annotated video cannot be written."""

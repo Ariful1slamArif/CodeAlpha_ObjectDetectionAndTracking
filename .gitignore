@@ -19,6 +19,7 @@ __pycache__/
 *.onnx
 *.engine
 weights/
+*_openvino_model/
 
 # Runtime output: databases, snapshots, videos (privacy)
 data/
