@@ -193,7 +193,7 @@ class SortTracker:
     """
 
     def __init__(
-        self, max_age: int = 30, min_hits: int = 3, iou_threshold: float = 0.25
+        self, max_age: int = 30, min_hits: int = 3, iou_threshold: float = 0.15
     ) -> None:
         self.max_age = max_age
         self.min_hits = min_hits

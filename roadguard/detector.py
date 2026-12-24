@@ -67,7 +67,7 @@ class YoloDetector:
     def __init__(
         self,
         weights: str = DEFAULT_WEIGHTS,
-        confidence: float = 0.3,
+        confidence: float = 0.2,
         image_size: int = 640,
         device: str | None = None,
     ) -> None:

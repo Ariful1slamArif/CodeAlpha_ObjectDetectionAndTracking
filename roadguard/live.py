@@ -34,7 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-lanes", action="store_true",
                         help="only detect and track, without a lane config")
     parser.add_argument("--weights", default=DEFAULT_WEIGHTS, help="YOLO weights")
-    parser.add_argument("--conf", type=float, default=0.3, help="minimum confidence")
+    parser.add_argument("--conf", type=float, default=0.2, help="minimum confidence")
     parser.add_argument("--imgsz", type=positive_int, default=640,
                         help="detector input size; larger finds smaller vehicles but is slower")
     parser.add_argument("--device", help="cpu, cuda:0 ... (default: automatic)")

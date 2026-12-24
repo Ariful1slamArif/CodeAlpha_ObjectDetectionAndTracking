@@ -137,7 +137,7 @@ class Overlay:
 
         size = 0.5 * self.scale
         row = int(24 * self.scale)
-        width = max(cv2.getTextSize(text, FONT, size, 1)[0][0] for text, _ in lines) + row
+        width = max(cv2.getTextSize(text, FONT, size, max(round(self.scale), 1))[0][0] for text, _ in lines) + 2 * row
         height = row * len(lines) + row // 2
         corner = image[:height, :width]
         corner[:] = (corner * 0.3).astype(np.uint8)  # dark background
