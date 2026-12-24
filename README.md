@@ -42,7 +42,9 @@ flowchart LR
 | Rules | [`roadguard/analytics.py`](roadguard/analytics.py) | Wrong way, counting and congestion. |
 | Storage | [`roadguard/storage.py`](roadguard/storage.py) | SQLite log, snapshots and CSV export. |
 | Live view | [`roadguard/live.py`](roadguard/live.py) | The command line app. |
-| Dashboard | [`dashboard.py`](dashboard.py) | The Streamlit app. |
+| Dashboard | [`dashboard.py`](dashboard.py) | The Streamlit app for your own computer. |
+| Website | [`webapp/app.py`](webapp/app.py) | The public version, made for many visitors on a small free server. |
+| Live cameras | [`roadguard/live_cameras.py`](roadguard/live_cameras.py) | Public traffic cameras in California and London. |
 
 ### The rules
 
@@ -118,6 +120,41 @@ Upload a video or pick the webcam, watch it being processed, then look at the co
 
 ![Dashboard](docs/dashboard.png)
 
+## Website
+
+The website lets anyone try RoadGuard without installing anything:
+
+- **Live cameras.** Watch public traffic cameras with detection on top. The California cameras are real live streams. The London cameras are 10-second clips that Transport for London replaces every few minutes.
+- **My video.** Upload a road video of up to 100 MB. The first 60 seconds are analysed. This page asks for a Google sign-in when the owner has set it up.
+
+Run it on your computer:
+
+```powershell
+streamlit run webapp/app.py
+```
+
+It uses the same YOLO26 nano model in ONNX format. Without PyTorch, the server needed about 400 MB of memory at its peak on my laptop. Every visitor gets a private folder, which is deleted 30 minutes after it was last used. Camera footage is never saved for download, visitors can only open cameras from a fixed list, and two analyses can run at the same time.
+
+<details>
+<summary>Host your own copy for free</summary>
+
+1. Sign in to [Streamlit Community Cloud](https://share.streamlit.io) with GitHub and create an app from this repo with the main file `webapp/app.py` and Python 3.13.
+2. For the sign-in, create an OAuth client of the type "Web application" in the [Google Cloud console](https://console.cloud.google.com/auth/clients). Add `https://YOUR-APP.streamlit.app/oauth2callback` as an authorised redirect URI.
+3. Put this in the app's **Secrets** setting. Never commit it.
+
+```toml
+[auth]
+redirect_uri = "https://YOUR-APP.streamlit.app/oauth2callback"
+cookie_secret = "a long random text"
+client_id = "from Google"
+client_secret = "from Google"
+server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
+```
+
+</details>
+
+## Command line options
+
 Useful options for the live view:
 
 | Option | Meaning |
@@ -163,7 +200,7 @@ The tests use synthetic tracks, so they need no video or model: correct way, wro
 ## Limitations
 
 - **No rickshaw or CNG class.** YOLO was trained on COCO, which has no rickshaw and no CNG auto-rickshaw. On Dhaka roads these can be missed, or mislabelled as a motorcycle, car or truck. This is the biggest gap for the place I want to use it.
-- I tested on one clear daytime highway clip from the USA. I have not tested night, rain or dense mixed traffic.
+- I tested on one clear daytime highway clip from the USA. I have not measured results at night, in rain or in dense mixed traffic. On a live California camera at night, headlight glare hid the cars and the model found none in the frame I checked.
 - Small, fast or shaded vehicles are missed more often, as the outbound count shows.
 - The camera must stay still. If it moves, the lanes have to be drawn again.
 - SORT only looks at position and overlap, so an ID can change after a long occlusion.
@@ -178,11 +215,12 @@ The tests use synthetic tracks, so they need no video or model: correct way, wro
 
 ## Privacy
 
-RoadGuard does no face recognition and reads no number plates. Snapshots, databases and videos stay on your computer and are ignored by git. A snapshot is a normal picture, so a plate or person can still be visible in it. Store it with care and follow local law.
+RoadGuard does no face recognition and reads no number plates. When you run it yourself, snapshots, databases and videos stay on your computer and are ignored by git. The website deletes a visitor's files 30 minutes after they were last used. A snapshot is a normal picture, so a plate or person can still be visible in it. Store it with care and follow local law.
 
 ## Credits and licence
 
 - Demo clip: [I495 towards i270 spur from bradley blvd](https://commons.wikimedia.org/wiki/File:I495_towards_i270_spur_from_bradley_blvd_20201123_171152609.webm) by G. Edward Johnson, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0). The images in `docs/` are made from it, with boxes and labels added, and resized.
+- Live cameras: [California Department of Transportation (Caltrans)](https://cwwp2.dot.ca.gov/vm/streamlist.htm) and Transport for London. Powered by [TfL Open Data](https://tfl.gov.uk/info-for/open-data-users/).
 - Detection: [Ultralytics YOLO](https://github.com/ultralytics/ultralytics), AGPL-3.0.
 - Tracking method: Bewley et al., [Simple Online and Realtime Tracking](https://arxiv.org/abs/1602.00763), 2016.
 
