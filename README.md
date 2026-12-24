@@ -6,9 +6,28 @@ I built this for the **CodeAlpha AI internship**, Task 4: Object Detection and T
 
 **[Open the live demo](https://roadguard-arif.streamlit.app)**: watch real traffic cameras or check your own road video, with nothing to install. If the app is asleep, press the button on the page and wait a moment.
 
+**[Sign in with Google](#sign-in-with-google)** to check your own video. The live cameras need no account.
+
 ![RoadGuard demo](docs/demo.gif)
 
 > The wrong-way alerts in this demo are **simulated**. Everyone in the clip drives correctly. I reversed the legal direction of the middle lane in the config to show what an alert looks like.
+
+## Sign in with Google
+
+[![The sign-in page of RoadGuard](docs/sign-in.png)](https://roadguard-arif.streamlit.app/check-a-video)
+
+| Page | Sign-in needed? |
+|---|---|
+| **[Check a video](https://roadguard-arif.streamlit.app/check-a-video)**: upload your own road video | **Yes, with a Google account** |
+| **[Live cameras](https://roadguard-arif.streamlit.app)**: watch public traffic cameras | No |
+
+1. Open **[Check a video](https://roadguard-arif.streamlit.app/check-a-video)** and press **Sign in with Google**.
+2. Choose your Google account. The password goes to Google only, and RoadGuard never sees it.
+3. Upload your video. Press **Sign out** at any time.
+
+RoadGuard receives your name, email address and profile picture from Google. It shows your name on the page and saves none of it. More on the [privacy page](https://roadguard-arif.streamlit.app/privacy).
+
+The sign-in uses OpenID Connect through Streamlit's `st.login`. If its settings are missing or wrong, the site shows a clear message instead of an error page. To set it up for your own copy, see [Website](#website).
 
 ## The problem
 
@@ -127,7 +146,7 @@ Upload a video or pick the webcam, watch it being processed, then look at the co
 The website, **[roadguard-arif.streamlit.app](https://roadguard-arif.streamlit.app)**, lets anyone try RoadGuard without installing anything:
 
 - **Live cameras.** Watch public traffic cameras with detection on top. The California cameras are real live streams. The London cameras are 10-second clips that Transport for London replaces every few minutes.
-- **Check a video.** Upload a road video of up to 100 MB. The first 60 seconds are analysed. This page asks for a Google sign-in when the owner has set it up.
+- **Check a video.** Upload a road video of up to 100 MB. The first 60 seconds are analysed. This page asks for a [Google sign-in](#sign-in-with-google).
 
 Run it on your computer:
 
