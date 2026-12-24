@@ -1,0 +1,112 @@
+"""Parts that only the website uses."""
+
+from __future__ import annotations
+
+import os
+
+import numpy as np
+import pytest
+
+from roadguard import onnx_detector
+from roadguard.analytics import TrafficAnalyzer
+from roadguard.errors import SourceError, WeightsError
+from roadguard.live_cameras import CAMERAS, Camera, LiveStream, download_clip
+from roadguard.private_files import PrivateFolders
+from roadguard.simple_layout import build_layout
+from roadguard.video import VideoSource, VideoWriter
+from tests.conftest import vehicle
+
+
+@pytest.fixture
+def clip(tmp_path):
+    path = tmp_path / "clip.mp4"
+    writer = VideoWriter(path, 640, 360, 25)
+    for value in range(25):
+        writer.write(np.full((360, 640, 3), value * 10, np.uint8))
+    writer.close()
+    return path
+
+
+def alerts(config, x, start, speed):
+    analyzer = TrafficAnalyzer(config)
+    found = []
+    for frame in range(90):
+        t = frame / 30
+        found += analyzer.update([vehicle((x, start + speed * t))], t).alerts
+    return [a.lane for a in found], dict(analyzer.counter.counts)
+
+
+def test_two_way_layout_judges_each_side():
+    config = build_layout((400, 600), ["Towards the camera", "Away from the camera"])
+    assert alerts(config, 100, 200, 120) == ([], {("car", "down"): 1})
+    assert alerts(config, 300, 500, -120) == ([], {("car", "up"): 1})
+    assert alerts(config, 300, 200, 120)[0] == ["Right side"]
+
+
+def test_sideways_layout_uses_a_vertical_counting_line():
+    config = build_layout((400, 600), ["Left to right"], line_position=0.5)
+    assert config.counting_line == ((200, 0), (200, 600))
+    assert config.lanes[0].direction_vector == (1, 0)
+
+
+@pytest.mark.parametrize("divider", [0.0, 1.0])
+def test_layout_accepts_extreme_dividers(divider):
+    build_layout((400, 600), ["Towards the camera"] * 2, divider, divider)
+
+
+def test_large_video_is_made_smaller(clip):
+    with VideoSource(str(clip), max_side=320) as source:
+        assert (source.width, source.height) == (320, 180)
+        assert all(frame.shape == (180, 320, 3) for _, frame in source.frames())
+
+
+def test_live_stream_skips_old_frames_and_ends_with_a_message(clip):
+    # A local file stands in for the stream, so the test needs no internet.
+    camera = Camera("Test", "stream", str(clip), "UTC", "")
+    times = []
+    with LiveStream(camera) as source, pytest.raises(SourceError, match="stopped"):
+        for t, _ in source.frames():
+            times.append(t)
+    assert times == sorted(set(times))
+    assert times[-1] == pytest.approx(24 / 25, abs=0.05)
+
+
+def test_offline_camera_gives_a_clear_error(tmp_path):
+    with pytest.raises(SourceError, match="offline"):
+        LiveStream(Camera("Test", "stream", str(tmp_path / "none.m3u8"), "UTC", ""))
+    with pytest.raises(SourceError, match="not available"):
+        download_clip(Camera("Test", "clip", "http://127.0.0.1:9/x.mp4", "UTC", ""), tmp_path)
+
+
+def test_camera_list_is_https_and_unique():
+    assert len({c.name for c in CAMERAS}) == len(CAMERAS)
+    assert all(c.url.startswith("https://") and c.credit for c in CAMERAS)
+
+
+def test_damaged_model_download_is_refused(tmp_path, monkeypatch):
+    wrong = tmp_path / "wrong.bin"
+    wrong.write_bytes(b"not a model")
+    monkeypatch.setattr(onnx_detector, "MODEL_URL", wrong.as_uri())
+    target = tmp_path / "model.onnx"
+    with pytest.raises(WeightsError, match="damaged"):
+        onnx_detector.download_model(target)
+    assert not target.exists()
+
+
+def test_unused_private_folders_are_deleted(tmp_path):
+    folders = PrivateFolders(tmp_path / "visits", keep_seconds=60)
+    old, active = folders.open(None), folders.open(None)
+    assert old != active
+    for folder in (old, active):
+        (folder / "upload.video").write_bytes(b"x")
+        os.utime(folder, (0, 0))
+    assert folders.open(active) == active  # used again just now
+    folders.sweep()
+    assert not old.exists() and (active / "upload.video").exists()
+    assert folders.open(old) != old  # a visitor who returns starts clean
+
+
+def test_private_folders_of_an_earlier_server_are_deleted(tmp_path):
+    left_over = PrivateFolders(tmp_path / "visits").open(None)
+    PrivateFolders(tmp_path / "visits")
+    assert not left_over.exists()
