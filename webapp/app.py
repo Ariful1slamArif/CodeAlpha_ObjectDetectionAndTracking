@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 from collections import Counter
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -49,6 +50,7 @@ MAX_AT_ONCE = 2  # analyses at the same time on the whole server
 PREVIEW_INTERVAL_S = 0.3
 PREVIEW_WIDTH = 720
 LIVE, UPLOAD = "stream", "upload"
+AUTH_KEYS = ("redirect_uri", "cookie_secret", "client_id", "client_secret", "server_metadata_url")
 
 
 # --------------------------------------------------------------------------
@@ -90,17 +92,27 @@ def camera_picture(index: int) -> np.ndarray:
 # --------------------------------------------------------------------------
 # Sign in
 # --------------------------------------------------------------------------
-def sign_in_ready() -> bool:
-    """True when the owner has set up Google sign-in in the app secrets."""
+def sign_in_problem() -> str | None:
+    """None when Google sign-in is set up, else what is wrong.
+
+    An empty text means that the owner has not set it up at all. The text only
+    names the settings and never contains their values.
+    """
     try:
-        return "auth" in st.secrets
-    except FileNotFoundError:
-        return False
+        auth = st.secrets.get("auth")
+    except FileNotFoundError as error:  # Streamlit also uses this for a broken file
+        return "" if "No secrets found" in str(error) else "The secrets are not valid TOML."
+    if auth is None:
+        return ""
+    if not isinstance(auth, Mapping):
+        return "`auth` must be a section that starts with `[auth]`."
+    missing = [key for key in AUTH_KEYS if not str(auth.get(key, "")).strip()]
+    return f"Missing in `[auth]`: {', '.join(f'`{key}`' for key in missing)}." if missing else None
 
 
 def signed_in() -> bool:
     """True when this visitor is signed in."""
-    return sign_in_ready() and bool(st.user.is_logged_in)
+    return sign_in_problem() is None and bool(st.user.get("is_logged_in"))
 
 
 def show_account() -> None:
@@ -384,13 +396,23 @@ def live_page() -> None:
 def upload_page() -> None:
     """Check the visitor's own video."""
     st.title("Check a video")
-    if sign_in_ready() and not signed_in():
+    problem = sign_in_problem()
+    if problem:  # the owner wants a sign-in, so do not let everybody in
+        st.error(
+            "Google sign-in is not set up correctly, so videos cannot be checked right now. "
+            "The live cameras still work.", icon=":material/error:",
+        )
+        st.caption(f"For the owner of this site: {problem}")
+        return
+    if problem is None and not signed_in():
         st.write("Sign in to check your own road video. It is free.")
         st.button(
             "Sign in with Google", type="primary", icon=":material/login:", on_click=st.login
         )
         st.caption("RoadGuard does not save your name or email address. [Privacy](/privacy)")
         return
+    if problem == "":
+        st.info("Google sign-in is not set up here, so anyone can use this page.", icon=":material/info:")
     st.write(f"Upload a road video from a camera that stands still. The first {MAX_SECONDS} seconds are checked.")
     show_notice()
     upload = st.file_uploader("Road video", ["mp4", "mov", "avi", "mkv", "webm"])
@@ -517,4 +539,5 @@ def main() -> None:
     )
 
 
-main()
+if __name__ == "__main__":
+    main()

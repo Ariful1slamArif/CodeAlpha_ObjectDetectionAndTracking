@@ -130,3 +130,51 @@ def test_website_opens_without_errors():
     page = testing.AppTest.from_file(str(app), default_timeout=60).run()
     assert not page.exception and not page.error
     assert "Start watching" in [button.label for button in page.button]
+
+
+def open_upload_page(auth=None):
+    """The page "Check a video" of the website, with the given sign-in settings."""
+    from streamlit.testing.v1 import AppTest
+
+    def page():
+        from webapp import app
+
+        app.upload_page()
+
+    test = AppTest.from_function(page, default_timeout=60)
+    if auth is not None:
+        test.secrets["auth"] = auth
+    test.run()
+    assert not test.exception
+    return test, bool(test.get("file_uploader"))
+
+
+# Made-up values
+AUTH = {
+    "redirect_uri": "http://localhost:8501/oauth2callback",
+    "cookie_secret": "fake",
+    "client_id": "fake",
+    "client_secret": "fake",
+    "server_metadata_url": "https://accounts.google.com/.well-known/openid-configuration",
+}
+
+
+def test_upload_is_open_with_a_notice_when_sign_in_is_not_set_up():
+    page, upload = open_upload_page()
+    assert upload and "not set up" in page.info[0].value
+
+
+@pytest.mark.parametrize("auth", [{**AUTH, "client_secret": " "}, {}, "text"])
+def test_incomplete_sign_in_shows_a_message_and_closes_the_upload(auth):
+    page, upload = open_upload_page(auth)
+    assert not upload and "not set up correctly" in page.error[0].value
+
+
+def test_incomplete_sign_in_names_the_missing_setting():
+    page, _ = open_upload_page({**AUTH, "client_secret": ""})
+    assert page.caption[0].value.endswith("Missing in `[auth]`: `client_secret`.")
+
+
+def test_complete_sign_in_asks_the_visitor_to_sign_in():
+    page, upload = open_upload_page(AUTH)
+    assert not upload and [button.label for button in page.button] == ["Sign in with Google"]
