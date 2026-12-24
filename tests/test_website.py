@@ -66,19 +66,25 @@ def test_large_video_is_made_smaller(clip):
 
 
 def test_live_stream_skips_old_frames_and_ends_with_a_message(clip):
-    # A local file stands in for the stream, so the test needs no internet.
-    camera = Camera("Test", "stream", str(clip), "UTC", "", "")
+    # Local files stand in for the stream, so the test needs no internet.
+    folder = clip.parent
+    (folder / "part2.mp4").write_bytes(clip.read_bytes())
+    (folder / "parts.m3u8").write_text(
+        "#EXTM3U\n#EXTINF:1,\nclip.mp4\n#EXTINF:1,\npart2.mp4\n#EXT-X-ENDLIST\n"
+    )
+    (folder / "main.m3u8").write_text("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nparts.m3u8\n")
+    camera = Camera("Test", "stream", (folder / "main.m3u8").as_uri(), "UTC", "", "")
     times = []
     with LiveStream(camera) as source, pytest.raises(SourceError, match="stopped"):
         for t, _ in source.frames():
             times.append(t)
     assert times == sorted(set(times))
-    assert times[-1] == pytest.approx(24 / 25, abs=0.05)
+    assert times[-1] == pytest.approx(49 / 25, abs=0.05)  # both parts were played
 
 
 def test_offline_camera_gives_a_clear_error(tmp_path):
     with pytest.raises(SourceError, match="offline"):
-        LiveStream(Camera("Test", "stream", str(tmp_path / "none.m3u8"), "UTC", "", ""))
+        LiveStream(Camera("Test", "stream", (tmp_path / "none.m3u8").as_uri(), "UTC", "", ""))
     with pytest.raises(SourceError, match="not available"):
         download_clip(Camera("Test", "clip", "http://127.0.0.1:9/x.mp4", "UTC", "", ""), tmp_path)
 

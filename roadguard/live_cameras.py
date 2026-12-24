@@ -18,7 +18,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from queue import Empty, Full, Queue
+from tempfile import TemporaryDirectory
 from typing import Iterator
+from urllib.parse import urljoin
 
 import cv2
 import numpy as np
@@ -27,7 +30,7 @@ from roadguard.errors import SourceError
 
 CALTRANS = "Live video: California Department of Transportation (Caltrans)"
 TFL = "Powered by TfL Open Data"
-TIMEOUT_MS = 20_000
+TIMEOUT_S = 20
 
 
 @dataclass(frozen=True)
@@ -85,67 +88,135 @@ def download_clip(camera: Camera, folder: Path) -> tuple[Path, datetime]:
     return target, published.astimezone(timezone.utc)
 
 
-class LiveStream:
-    """A live stream that always delivers the newest frame.
+def _get(url: str) -> bytes:
+    """Download with Python, which checks the certificate of the server."""
+    with urllib.request.urlopen(url, timeout=TIMEOUT_S) as response:
+        return response.read(50_000_000)
 
-    Live video arrives in bursts of several seconds. A background thread plays
-    it at normal speed, and frames that the detector has no time for are
-    skipped. This keeps the picture live even on a slow computer.
+
+def _playlist(url: str) -> tuple[list[str], bool]:
+    """Addresses in a stream's playlist, and whether the stream has ended."""
+    lines = [line.strip() for line in _get(url).decode("utf-8", "replace").splitlines()]
+    entries = [urljoin(url, line) for line in lines if line and not line.startswith("#")]
+    if not entries:
+        raise ValueError("empty playlist")
+    return entries, "#EXT-X-ENDLIST" in lines
+
+
+class LiveStream:
+    """A live stream (HLS) that always delivers the newest frame.
+
+    Live video arrives as a playlist of short video files. One background
+    thread downloads them. A second one plays them at normal speed, and frames
+    that the detector has no time for are skipped. This keeps the picture live
+    even on a slow computer.
     """
 
     is_webcam = True
 
     def __init__(self, camera: Camera) -> None:
         self.name = camera.name
-        self._capture = cv2.VideoCapture(
-            camera.url, cv2.CAP_FFMPEG,
-            [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, TIMEOUT_MS, cv2.CAP_PROP_READ_TIMEOUT_MSEC, TIMEOUT_MS],
-        )
-        ok, frame = self._capture.read() if self._capture.isOpened() else (False, None)
-        if not ok:
-            self._capture.release()
-            raise SourceError(f"{camera.name} is offline right now. Try another camera.")
+        self._folder = TemporaryDirectory(prefix="roadguard_live_", ignore_cleanup_errors=True)
+        self._stop = threading.Event()
+        self._parts: Queue[Path | None] = Queue(maxsize=2)  # None means the end
+        try:
+            # The first playlist only lists the available picture sizes.
+            self._url = _playlist(camera.url)[0][0]
+            entries, _ = _playlist(self._url)
+            # Start one part behind the newest, so there is always a next one.
+            self._done = entries[:-2]
+            first = self._download(entries[len(self._done)])
+            capture = cv2.VideoCapture(str(first))
+            ok, frame = capture.read()
+            capture.release()
+            if not ok:
+                raise ValueError("no picture")
+        except (OSError, ValueError) as error:
+            self._folder.cleanup()
+            raise SourceError(f"{camera.name} is offline right now. Try another camera.") from error
+        self._parts.put(first)
         self.height, self.width = frame.shape[:2]
         # The rate at which frames are expected to be processed, not the
         # stream's own rate. The tracker uses it to know how long 1 second is.
         self.fps = 8.0
-        self._latest: tuple[float, np.ndarray] | None = (0.0, frame)
+        self._latest: tuple[float, np.ndarray] | None = None
         self._ended = False
-        self._stop = False
         self._news = threading.Condition()
-        self._thread = threading.Thread(target=self._play, daemon=True)
-        self._thread.start()
+        threading.Thread(target=self._fetch, daemon=True).start()
+        threading.Thread(target=self._play, daemon=True).start()
+
+    def _download(self, url: str) -> Path:
+        """Save one part of the stream and remember that it is done."""
+        path = Path(self._folder.name) / f"{time.monotonic_ns()}.ts"
+        path.write_bytes(_get(url))
+        self._done = [*self._done, url][-50:]
+        return path
+
+    def _hand_over(self, part: Path | None) -> None:
+        """Wait for space in the queue, but not after close()."""
+        while not self._stop.is_set():
+            try:
+                return self._parts.put(part, timeout=0.5)
+            except Full:
+                continue
+
+    def _fetch(self) -> None:
+        """First background thread: download new parts as they appear."""
+        try:
+            last_news = time.monotonic()
+            while not self._stop.is_set() and time.monotonic() - last_news < TIMEOUT_S:
+                entries, ended = _playlist(self._url)
+                new = [url for url in entries if url not in self._done]
+                for url in new:
+                    self._hand_over(self._download(url))
+                    last_news = time.monotonic()
+                if ended:
+                    break
+                self._stop.wait(2)
+        except (OSError, ValueError):
+            pass  # the player shows what it has and then ends
+        self._hand_over(None)
 
     def _play(self) -> None:
-        """Background thread: read frames and release each at its due time."""
-        rate = self._capture.get(cv2.CAP_PROP_FPS)
-        step = 1 / rate if 1 <= rate <= 120 else 1 / 25
+        """Second background thread: release each frame at its due time."""
         clock = time.monotonic()
         t = 0.0
-        while not self._stop:
-            ok, frame = self._capture.read()
-            if not ok:
+        while not self._stop.is_set():
+            try:
+                part = self._parts.get(timeout=0.5)
+            except Empty:
+                continue
+            if part is None:
                 break
-            t += step
-            wait = clock + t - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
-            elif wait < -1:
-                clock -= wait  # the stream paused, so continue from now
-            with self._news:
-                self._latest = (t, frame)
-                self._news.notify_all()
+            capture = cv2.VideoCapture(str(part))
+            rate = capture.get(cv2.CAP_PROP_FPS)
+            step = 1 / rate if 1 <= rate <= 120 else 1 / 25
+            while not self._stop.is_set():
+                ok, frame = capture.read()
+                if not ok:
+                    break
+                wait = clock + t - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+                elif wait < -1:
+                    clock -= wait  # the stream paused, so continue from now
+                with self._news:
+                    self._latest = (t, frame)
+                    self._news.notify_all()
+                t += step
+            capture.release()
+            part.unlink(missing_ok=True)
         with self._news:
             self._ended = True
             self._news.notify_all()
-        self._capture.release()
+        self._folder.cleanup()
 
     def frames(self, stride: int = 1) -> Iterator[tuple[float, np.ndarray]]:
         """Yield (time in seconds, newest frame) until the stream ends."""
         while True:
             with self._news:
                 self._news.wait_for(
-                    lambda: self._latest is not None or self._ended, timeout=TIMEOUT_MS / 1000
+                    lambda: self._latest is not None or self._ended, timeout=TIMEOUT_S
                 )
                 item, self._latest = self._latest, None
             if item is None:
@@ -153,8 +224,8 @@ class LiveStream:
             yield item
 
     def close(self) -> None:
-        """Stop the background thread, which then releases the stream."""
-        self._stop = True
+        """Stop the background threads, which then delete their files."""
+        self._stop.set()
 
     def __enter__(self) -> "LiveStream":
         return self
