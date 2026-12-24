@@ -1,0 +1,13 @@
+# Tested with Python 3.13 on Windows 11.
+# For an NVIDIA GPU, first install torch with the command from https://pytorch.org
+numpy==2.5.5
+scipy==1.18.1
+opencv-python==5.1.0.95
+torch==2.16.0
+torchvision==0.29.2
+ultralytics==8.4.254
+imageio-ffmpeg==0.8.2
+streamlit==1.69.0
+pandas==3.1.2
+altair==6.4.0
+pytest==9.2.0
