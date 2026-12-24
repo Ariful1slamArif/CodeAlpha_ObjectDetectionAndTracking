@@ -10,8 +10,20 @@ import streamlit as st
 
 from roadguard.storage import EvidenceStore
 
-SERIES_COLOURS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]
+# The same six hues for a light and a dark page.
+LIGHT_SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]
+DARK_SERIES = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23"]
 LEVEL_ICONS = {"Low": "🟢", "Medium": "🟡", "High": "🔴"}
+LEVEL_BADGES = {
+    "Low": ("green", ":material/check_circle:"),
+    "Medium": ("orange", ":material/error:"),
+    "High": ("red", ":material/warning:"),
+}
+
+
+def series_colours() -> list[str]:
+    """Chart colours that fit the page theme."""
+    return DARK_SERIES if st.get_option("theme.base") == "dark" else LIGHT_SERIES
 
 
 def time_chart(data: pd.DataFrame, column: str, title: str) -> alt.LayerChart:
@@ -23,7 +35,7 @@ def time_chart(data: pd.DataFrame, column: str, title: str) -> alt.LayerChart:
         y=alt.Y(f"{column}:Q", title=title, scale=alt.Scale(zero=True)),
         color=alt.Color(
             "lane:N", title="Lane",
-            scale=alt.Scale(domain=lanes, range=SERIES_COLOURS[: max(len(lanes), 1)]),
+            scale=alt.Scale(domain=lanes, range=series_colours()[: max(len(lanes), 1)]),
         ),
         tooltip=[
             alt.Tooltip("lane", title="Lane"),
@@ -58,7 +70,7 @@ def show_counts(store: EvidenceStore, run_id: int) -> None:
             tooltip=["class_name", "direction", "vehicles"],
         )
         labels = bars.mark_text(align="left", dx=4, color="gray").encode(text="vehicles:Q")
-        shapes = bars.mark_bar(size=16, cornerRadiusEnd=4, color=SERIES_COLOURS[0])
+        shapes = bars.mark_bar(size=16, cornerRadiusEnd=4, color=series_colours()[0])
         st.altair_chart(
             (shapes + labels).properties(height=130).facet(row=alt.Row("direction:N", title=None))
         )
@@ -67,7 +79,9 @@ def show_counts(store: EvidenceStore, run_id: int) -> None:
         st.subheader("Congestion over time")
         latest = congestion.groupby("lane", sort=False).tail(1)
         for column, row in zip(st.columns(len(latest)), latest.itertuples()):
-            column.metric(row.lane, f"{LEVEL_ICONS[row.level]} {row.level}")
+            colour, icon = LEVEL_BADGES[row.level]
+            column.markdown(f"**{row.lane}**")
+            column.badge(row.level, color=colour, icon=icon)
         st.altair_chart(time_chart(congestion, "vehicles", "Vehicles in lane"))
         st.altair_chart(time_chart(congestion, "speed_px_per_s", "Typical speed (px/s)"))
         st.caption("Speed is in image pixels per second. The camera is not calibrated, so it is not km/h.")

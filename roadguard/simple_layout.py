@@ -49,8 +49,10 @@ def build_layout(
     if DIRECTIONS[directions[0]][0]:
         x = line_position * width
         line = ((x, 0), (x, height))
+        labels = {"right": "to the right", "left": "to the left"}
     else:
         y = line_position * height
         line = ((0, y), (width, y))
-    config = CameraConfig("Simple setup", size, tuple(lanes), line)
+        labels = {"down": "towards camera", "up": "away from camera"}
+    config = CameraConfig("Simple setup", size, tuple(lanes), line, labels)
     return CameraConfig.from_dict(config.to_dict())  # runs all checks

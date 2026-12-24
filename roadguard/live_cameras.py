@@ -39,30 +39,33 @@ class Camera:
     url: str
     timezone: str
     credit: str
+    picture: str  # address of the newest still picture
     drives_on_left: bool = False
 
 
-def _caltrans(name: str, path: str) -> Camera:
+def _caltrans(name: str, path: str, district: str, picture: str) -> Camera:
     return Camera(
         f"California: {name}", "stream",
         f"https://wzmedia.dot.ca.gov/{path}.stream/playlist.m3u8",
         "America/Los_Angeles", CALTRANS,
+        f"https://cwwp2.dot.ca.gov/data/{district}/cctv/image/{picture}/{picture}.jpg",
     )
 
 
 def _tfl(name: str, camera_id: str) -> Camera:
+    address = f"https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/{camera_id}"
     return Camera(
-        f"London: {name}", "clip",
-        f"https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/{camera_id}.mp4",
-        "Europe/London", TFL, drives_on_left=True,
+        f"London: {name}", "clip", f"{address}.mp4", "Europe/London", TFL, f"{address}.jpg", drives_on_left=True,
     )
 
 
 CAMERAS = (
-    _caltrans("I-5 at San Juan Creek", "D12/NB5SanJuanCreek"),
-    _caltrans("I-405 at Newland Street", "D12/NB405Newland"),
-    _caltrans("I-405 at Harbor Boulevard", "D12/SB405Harbor"),
-    _caltrans("I-105 at Douglas Street", "D7/CCTV-302"),
+    _caltrans("I-5 at San Juan Creek", "D12/NB5SanJuanCreek",
+              "d12", "i5233valleroadonsanjuancreek"),
+    _caltrans("I-405 at Newland Street", "D12/NB405Newland",
+              "d12", "i405225southofnewlandstreet"),
+    _caltrans("I-405 at Harbor Boulevard", "D12/SB405Harbor", "d12", "i405165harbor"),
+    _caltrans("I-105 at Douglas Street", "D7/CCTV-302", "d7", "i105302douglasst"),
     _tfl("A12 Temple Mills", "00002.00821"),
     _tfl("A12 Carradale House", "00002.00323"),
     _tfl("A12 Colville Road", "00002.00823"),
