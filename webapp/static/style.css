@@ -26,6 +26,7 @@
 
 /* The big screen that shows the camera. */
 [data-testid="stImage"] img { border-radius: 10px; }
+.live { display: block; width: 100%; border-radius: 10px; }
 
 /* Lane paint between the tool and its results. */
 .lane { height: 6px; margin: 20px 0 6px;

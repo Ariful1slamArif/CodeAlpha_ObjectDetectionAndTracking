@@ -8,6 +8,7 @@ Made for many visitors on one small server, so unlike dashboard.py it
 
 from __future__ import annotations
 
+import base64
 import sys
 import threading
 import time
@@ -45,7 +46,8 @@ MAX_WAIT_SECONDS = 300  # real time per analysis, so nobody blocks a place
 MAX_SIDE = 1280  # larger videos are made smaller
 TARGET_FPS = 10  # frames analysed per second of an uploaded video
 MAX_AT_ONCE = 2  # analyses at the same time on the whole server
-PREVIEW_INTERVAL_S = 0.2
+PREVIEW_INTERVAL_S = 0.3
+PREVIEW_WIDTH = 720
 LIVE, UPLOAD = "stream", "upload"
 
 
@@ -164,12 +166,27 @@ def choose_layout(picture: np.ndarray, drives_on_left: bool = True) -> CameraCon
 
 def draw_layout(picture: np.ndarray, config: CameraConfig) -> np.ndarray:
     """The picture with the lanes, arrows and counting line on it."""
-    return Overlay(config).draw(picture, [], set(), [], LineCounter(config.counting_line), 0.0)
+    counter = LineCounter(config.counting_line, config.direction_labels)
+    return Overlay(config).draw(picture, [], set(), [], counter, 0.0)
 
 
 # --------------------------------------------------------------------------
 # Analysis
 # --------------------------------------------------------------------------
+def show_live(slot, image: np.ndarray) -> None:
+    """Send a picture inside the page's own connection.
+
+    st.image makes the browser download every picture separately. Far from the
+    server, the next picture arrives before that download ends, so the visitor
+    would see a frozen image.
+    """
+    scale = min(PREVIEW_WIDTH / image.shape[1], 1)
+    small = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    data = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 70])[1].tobytes()
+    source = "data:image/jpeg;base64," + base64.b64encode(data).decode()
+    slot.html(f'<img class="live" alt="Live picture with detected vehicles" src="{source}">')
+
+
 def analyse(kind: str, source: VideoSource | LiveStream, config: CameraConfig | None, screen) -> None:
     """Process the source, show it live and keep the results for this visitor."""
     folder = private_folder()
@@ -206,7 +223,7 @@ def analyse(kind: str, source: VideoSource | LiveStream, config: CameraConfig | 
                     st.toast(f"Possible wrong way: {alert.class_name} #{alert.track_id}", icon=":material/warning:")
                 if time.monotonic() - last_preview >= PREVIEW_INTERVAL_S:
                     last_preview = time.monotonic()
-                    picture.image(result.image, channels="BGR", width="stretch")
+                    show_live(picture, result.image)
                     st.session_state.result["picture"] = result.image
                     levels = "".join(
                         f", {s.lane.lower()} traffic {s.level.lower()}"
