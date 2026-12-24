@@ -8,6 +8,8 @@ torchvision==0.29.2
 ultralytics==8.4.254
 imageio-ffmpeg==0.8.2
 streamlit==1.69.0
+onnxruntime==1.32.0
+Authlib==1.10.0
 pandas==3.1.2
 altair==6.4.0
 pytest==9.2.0
