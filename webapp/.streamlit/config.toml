@@ -1,7 +1,17 @@
 # Settings of the public website. They replace the ones in the main folder.
 [theme]
-base = "light"
-primaryColor = "#257de0"
+base = "dark"
+primaryColor = "#ffc629"
+backgroundColor = "#15191c"
+secondaryBackgroundColor = "#242a2f"
+textColor = "#f2f4f1"
+linkColor = "#ffc629"
+borderColor = "#3b4348"
+baseRadius = "10px"
+showWidgetBorder = true
+# Overpass is an open typeface based on the lettering of US highway signs.
+font = "Overpass:https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&display=swap, sans-serif"
+headingFont = "Overpass:https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&display=swap, sans-serif"
 
 [browser]
 gatherUsageStats = false
@@ -9,6 +19,8 @@ gatherUsageStats = false
 [server]
 address = "0.0.0.0"
 maxUploadSize = 100
+enableStaticServing = true
 
 [client]
 showErrorDetails = "none"
+toolbarMode = "minimal"

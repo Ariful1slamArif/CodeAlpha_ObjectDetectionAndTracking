@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -38,8 +39,8 @@ def alerts(config, x, start, speed):
 
 def test_two_way_layout_judges_each_side():
     config = build_layout((400, 600), ["Towards the camera", "Away from the camera"])
-    assert alerts(config, 100, 200, 120) == ([], {("car", "down"): 1})
-    assert alerts(config, 300, 500, -120) == ([], {("car", "up"): 1})
+    assert alerts(config, 100, 200, 120) == ([], {("car", "towards camera"): 1})
+    assert alerts(config, 300, 500, -120) == ([], {("car", "away from camera"): 1})
     assert alerts(config, 300, 200, 120)[0] == ["Right side"]
 
 
@@ -47,6 +48,10 @@ def test_sideways_layout_uses_a_vertical_counting_line():
     config = build_layout((400, 600), ["Left to right"], line_position=0.5)
     assert config.counting_line == ((200, 0), (200, 600))
     assert config.lanes[0].direction_vector == (1, 0)
+    analyzer = TrafficAnalyzer(config)
+    for frame in range(90):
+        analyzer.update([vehicle((50 + 4 * frame, 300))], frame / 30)
+    assert dict(analyzer.counter.counts) == {("car", "to the right"): 1}
 
 
 @pytest.mark.parametrize("divider", [0.0, 1.0])
@@ -62,7 +67,7 @@ def test_large_video_is_made_smaller(clip):
 
 def test_live_stream_skips_old_frames_and_ends_with_a_message(clip):
     # A local file stands in for the stream, so the test needs no internet.
-    camera = Camera("Test", "stream", str(clip), "UTC", "")
+    camera = Camera("Test", "stream", str(clip), "UTC", "", "")
     times = []
     with LiveStream(camera) as source, pytest.raises(SourceError, match="stopped"):
         for t, _ in source.frames():
@@ -73,14 +78,15 @@ def test_live_stream_skips_old_frames_and_ends_with_a_message(clip):
 
 def test_offline_camera_gives_a_clear_error(tmp_path):
     with pytest.raises(SourceError, match="offline"):
-        LiveStream(Camera("Test", "stream", str(tmp_path / "none.m3u8"), "UTC", ""))
+        LiveStream(Camera("Test", "stream", str(tmp_path / "none.m3u8"), "UTC", "", ""))
     with pytest.raises(SourceError, match="not available"):
-        download_clip(Camera("Test", "clip", "http://127.0.0.1:9/x.mp4", "UTC", ""), tmp_path)
+        download_clip(Camera("Test", "clip", "http://127.0.0.1:9/x.mp4", "UTC", "", ""), tmp_path)
 
 
 def test_camera_list_is_https_and_unique():
     assert len({c.name for c in CAMERAS}) == len(CAMERAS)
     assert all(c.url.startswith("https://") and c.credit for c in CAMERAS)
+    assert all(c.picture.startswith("https://") for c in CAMERAS)
 
 
 def test_damaged_model_download_is_refused(tmp_path, monkeypatch):
@@ -110,3 +116,11 @@ def test_private_folders_of_an_earlier_server_are_deleted(tmp_path):
     left_over = PrivateFolders(tmp_path / "visits").open(None)
     PrivateFolders(tmp_path / "visits")
     assert not left_over.exists()
+
+
+def test_website_opens_without_errors():
+    testing = pytest.importorskip("streamlit.testing.v1")
+    app = Path(__file__).parent.parent / "webapp" / "app.py"
+    page = testing.AppTest.from_file(str(app), default_timeout=60).run()
+    assert not page.exception and not page.error
+    assert "Start watching" in [button.label for button in page.button]

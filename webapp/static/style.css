@@ -1,0 +1,40 @@
+/* Asphalt, highway-sign green and lane-paint yellow. */
+.block-container { max-width: 1240px; padding-top: 5rem; padding-bottom: 2rem; }
+
+/* First screen: an overhead sign above a real tracked road. */
+.hero {
+  position: relative; display: flex; align-items: flex-start;
+  min-height: clamp(300px, 34vw, 420px); padding: clamp(16px, 3vw, 36px);
+  border-radius: 14px; overflow: hidden;
+  background: #2a3033 url("app/static/hero.jpg") center 60% / cover;
+}
+.sign {
+  max-width: 460px; padding: 22px 26px 18px; color: #fff; background: #00693f;
+  border-radius: 14px; box-shadow: inset 0 0 0 5px #00693f, inset 0 0 0 8px #fff, 0 10px 26px rgb(0 0 0 / .45);
+}
+.sign h1 { margin: 0; padding: 0; color: #fff; font-size: clamp(34px, 4.6vw, 50px); line-height: 1.05; }
+.sign p { margin: 8px 0 0; font-size: 18px; line-height: 1.4; }
+.hero small {
+  position: absolute; right: 10px; bottom: 8px; padding: 2px 8px; border-radius: 6px;
+  color: #fff; background: rgb(21 25 28 / .78); font-size: 13px;
+}
+.hero small a { color: #fff; }
+
+/* White text on yellow is hard to read. */
+[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primary"]:hover { color: #15191c; font-weight: 700; }
+[data-testid="stBaseButton-primary"] p { font-weight: 700; }
+
+/* The big screen that shows the camera. */
+[data-testid="stImage"] img { border-radius: 10px; }
+
+/* Lane paint between the tool and its results. */
+.lane { height: 6px; margin: 20px 0 6px;
+  background: repeating-linear-gradient(90deg, #ffc629 0 46px, transparent 46px 84px); }
+
+.foot { margin-top: 40px; padding-top: 18px; border-top: 1px solid #343b40; color: #b3bbb8; font-size: 14px; }
+.foot a { color: #f2f4f1; }
+
+@media (max-width: 640px) {
+  .hero { min-height: 400px; background-position: 30% center; }
+  .hero small { left: 10px; right: auto; }
+}

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 64">
+  <path d="M32 3 57 11v19c0 16-10 26-25 31C17 56 7 46 7 30V11z" fill="#00744a" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M27 14h10l8 34a30 30 0 0 1-26 0z" fill="#15191c"/>
+  <path d="M32 17v6M32 28v7M32 40v8" stroke="#ffc629" stroke-width="3.5" stroke-linecap="round"/>
+  <text x="72" y="44" font-family="Overpass, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="33" font-weight="700" fill="#f2f4f1">RoadGuard</text>
+</svg>

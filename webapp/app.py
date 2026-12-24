@@ -33,13 +33,12 @@ from roadguard.onnx_detector import OnnxDetector, download_model  # noqa: E402
 from roadguard.overlay import Overlay  # noqa: E402
 from roadguard.pipeline import RoadGuardPipeline  # noqa: E402
 from roadguard.private_files import KEEP_SECONDS, PrivateFolders  # noqa: E402
-from roadguard.results_view import (  # noqa: E402
-    LEVEL_ICONS, show_alerts, show_counts, show_downloads,
-)
+from roadguard.results_view import show_alerts, show_counts, show_downloads  # noqa: E402
 from roadguard.simple_layout import DIRECTIONS, build_layout  # noqa: E402
 from roadguard.storage import EvidenceStore  # noqa: E402
 from roadguard.video import VideoSource, VideoWriter  # noqa: E402
 
+STATIC = Path(__file__).resolve().parent / "static"
 REPO = "https://github.com/Ariful1slamArif/CodeAlpha_ObjectDetectionAndTracking"
 MAX_SECONDS = 60  # of video per analysis
 MAX_WAIT_SECONDS = 300  # real time per analysis, so nobody blocks a place
@@ -47,7 +46,7 @@ MAX_SIDE = 1280  # larger videos are made smaller
 TARGET_FPS = 10  # frames analysed per second of an uploaded video
 MAX_AT_ONCE = 2  # analyses at the same time on the whole server
 PREVIEW_INTERVAL_S = 0.2
-LIVE, CLIP, UPLOAD = "stream", "clip", "upload"
+LIVE, UPLOAD = "stream", "upload"
 
 
 # --------------------------------------------------------------------------
@@ -137,44 +136,46 @@ def forget_results() -> None:
 # Lane setup
 # --------------------------------------------------------------------------
 def choose_layout(picture: np.ndarray, drives_on_left: bool = True) -> CameraConfig:
-    """Simple questions about the road, with a live preview.
+    """Simple questions about the road.
 
     Where people drive on the left, as in Bangladesh and the UK, the left side
     of the picture normally drives away from the camera.
     """
-    controls, preview = st.columns([1, 2])
-    size = (picture.shape[1], picture.shape[0])
     options = list(DIRECTIONS)
-    with controls:
-        two_way = st.radio("Road", ["One-way", "Two-way"], index=1, horizontal=True) == "Two-way"
-        first = st.selectbox(
-            "Left side drives" if two_way else "Traffic drives", options, index=int(drives_on_left)
+    two_way = st.radio("Road", ["One-way", "Two-way"], index=1, horizontal=True) == "Two-way"
+    first = st.selectbox(
+        "Left side drives" if two_way else "Traffic drives", options, index=int(drives_on_left)
+    )
+    top = bottom = 50
+    directions = [first]
+    if two_way:
+        directions.append(
+            st.selectbox("Right side drives", options, index=int(not drives_on_left))
         )
+    with st.expander("Move the lines"):
         if two_way:
-            second = st.selectbox("Right side drives", options, index=int(not drives_on_left))
-            top = st.slider("Divider at the top", 0, 100, 50, format="%d%%") / 100
-            bottom = st.slider("Divider at the bottom", 0, 100, 50, format="%d%%") / 100
-            directions = [first, second]
-        else:
-            top = bottom = 0.5
-            directions = [first]
-        line = st.slider("Counting line", 10, 90, 60, format="%d%%") / 100
-    config = build_layout(size, directions, top, bottom, line)
-    image = Overlay(config).draw(picture, [], set(), [], LineCounter(config.counting_line), 0.0)
-    with preview:
-        st.image(image, channels="BGR", caption="The arrows must show the legal driving direction.")
-    return config
+            top = st.slider("Divider at the top", 0, 100, 50, format="%d%%")
+            bottom = st.slider("Divider at the bottom", 0, 100, 50, format="%d%%")
+        line = st.slider("Counting line", 10, 90, 60, format="%d%%")
+    st.caption("The arrows on the picture must show the legal driving direction.")
+    size = (picture.shape[1], picture.shape[0])
+    return build_layout(size, directions, top / 100, bottom / 100, line / 100)
+
+
+def draw_layout(picture: np.ndarray, config: CameraConfig) -> np.ndarray:
+    """The picture with the lanes, arrows and counting line on it."""
+    return Overlay(config).draw(picture, [], set(), [], LineCounter(config.counting_line), 0.0)
 
 
 # --------------------------------------------------------------------------
 # Analysis
 # --------------------------------------------------------------------------
-def analyse(kind: str, source: VideoSource | LiveStream, config: CameraConfig | None) -> None:
+def analyse(kind: str, source: VideoSource | LiveStream, config: CameraConfig | None, screen) -> None:
     """Process the source, show it live and keep the results for this visitor."""
     folder = private_folder()
     seen: dict[int, str] = {}
-    st.button("Stop", help="Stops here and keeps the results so far")
-    picture, status = st.empty(), st.empty()
+    with screen.container():
+        picture, status = st.empty(), st.empty()
     with EvidenceStore(folder / "roadguard.db") as store:
         stride = 1 if kind == LIVE else max(round(source.fps / TARGET_FPS), 1)
         pipeline = RoadGuardPipeline(source, get_detector(), config, store, stride)
@@ -186,7 +187,11 @@ def analyse(kind: str, source: VideoSource | LiveStream, config: CameraConfig | 
         )
         st.session_state.result = {
             "run_id": pipeline.run_id, "kind": kind, "seen": seen, "lanes": config is not None,
+            "picture": None,
         }
+        length = MAX_SECONDS
+        if kind != LIVE:
+            length = min(source.frame_count / source.fps, length) if source.frame_count else length
         last_preview = 0.0
         started = time.monotonic()
         try:
@@ -198,51 +203,74 @@ def analyse(kind: str, source: VideoSource | LiveStream, config: CameraConfig | 
                 if writer:
                     writer.write(result.image)
                 for alert in result.analysis.alerts:
-                    st.toast(f"Possible wrong way: {alert.class_name} #{alert.track_id}", icon="🚨")
+                    st.toast(f"Possible wrong way: {alert.class_name} #{alert.track_id}", icon=":material/warning:")
                 if time.monotonic() - last_preview >= PREVIEW_INTERVAL_S:
                     last_preview = time.monotonic()
                     picture.image(result.image, channels="BGR", width="stretch")
+                    st.session_state.result["picture"] = result.image
                     levels = "".join(
-                        f"  |  {s.lane}: {LEVEL_ICONS[s.level]} {s.level}"
+                        f", {s.lane.lower()} traffic {s.level.lower()}"
                         for s in result.analysis.congestion
                     )
-                    status.caption(f"{t:.0f} of {MAX_SECONDS} s  |  {result.fps:.1f} FPS{levels}")
+                    status.progress(
+                        min(t / length, 1.0), f"{t:.0f} of {length:.0f} s, {result.fps:.1f} FPS{levels}"
+                    )
         finally:
             if writer:
                 writer.close()
 
 
-def run_analysis(kind: str, open_source, config: CameraConfig | None) -> None:
+def run_analysis(kind: str, open_source, config: CameraConfig | None, screen, action) -> None:
     """Take a free place, run the analysis and give the place back."""
     forget_results()
     slots = get_slots()
     if not slots.acquire(blocking=False):
-        st.warning("Other visitors are using all places right now. Please try again in a minute.")
-        return
+        st.session_state.notice = "All places are in use right now. Please try again in a minute."
+        st.rerun()
+    action.button("Stop and show results", icon=":material/stop_circle:", width="stretch")
     try:
-        with st.spinner("Connecting..."):
+        with screen, st.spinner("Connecting to the video..."):
             source = open_source()
         with source:
-            analyse(kind, source, config)
+            analyse(kind, source, config, screen)
+    except RoadGuardError as error:
+        st.session_state.notice = str(error)
     finally:
         slots.release()
-    st.rerun()  # replaces the live picture with the finished results
+    st.rerun()  # back to the normal page, now with the results
 
 
-def show_results() -> None:
-    """Results of this visitor's last analysis."""
+def show_screen(screen, idle) -> None:
+    """What the big screen shows while nothing is running."""
+    result = st.session_state.get("result")
+    last = result["picture"] if result else None
+    if last is not None:
+        screen.image(last, channels="BGR", width="stretch", caption="Last picture of this run")
+    else:
+        screen.image(idle, channels="BGR", width="stretch")
+
+
+def show_notice() -> None:
+    """A message that was left by the previous run of the page."""
+    notice = st.session_state.pop("notice", None)
+    if notice:
+        st.warning(notice, icon=":material/info:")
+
+
+def show_results(kinds: tuple[str, ...]) -> None:
+    """Results of this visitor's last analysis, if it was made on this page."""
     folder = private_folder()  # first, because it drops results that were cleaned up
     result = st.session_state.get("result")
-    if not result:
+    if not result or result["kind"] not in kinds:
         return
-    st.divider()
+    st.html('<div class="lane"></div>')
     st.header("Results")
     vehicles = Counter(name for name in result["seen"].values() if name in VEHICLE_CLASSES)
     people = sum(name == "person" for name in result["seen"].values())
     columns = st.columns(4)
-    columns[0].metric("Vehicles tracked", sum(vehicles.values()))
+    columns[0].metric("Vehicles tracked", sum(vehicles.values()), border=True)
     for column, (name, number) in zip(columns[1:], vehicles.most_common(3)):
-        column.metric(name.capitalize(), number)
+        column.metric(name.capitalize(), number, border=True)
     if people:
         st.caption(f"People tracked: {people}")
     st.caption("A vehicle that is hidden for a while can get a new ID and be tracked twice.")
@@ -277,6 +305,15 @@ def is_daytime(camera: Camera) -> bool:
 
 def live_page() -> None:
     """Watch a public camera."""
+    st.html("""
+<div class="hero">
+  <div class="sign"><h1>RoadGuard</h1>
+  <p>Finds wrong-way drivers, counts traffic and shows where it jams.
+  Try it on a real road camera below.</p></div>
+  <small>Real output of RoadGuard. <a href="/how-it-works">Photo credit</a></small>
+</div>""")
+    st.header("Watch a live road")
+    show_notice()
     # Open on the camera where it is closest to noon. Keep the choice after that.
     if "camera" not in st.session_state:
         st.session_state.camera = min(
@@ -284,48 +321,66 @@ def live_page() -> None:
         )
     # A widget's value is lost when its page is hidden, so store it again.
     st.session_state.camera = st.session_state.camera
-    index = st.selectbox(
-        "Camera", range(len(CAMERAS)), format_func=lambda i: CAMERAS[i].name,
-        key="camera", on_change=forget_results,
-    )
-    camera = CAMERAS[index]
-    kind = (
-        "Live video stream." if camera.kind == LIVE
-        else "Newest 10-second clip. The operator replaces it every few minutes."
-    )
-    st.caption(f"{kind} Local time there: {local_time(camera):%H:%M}. {camera.credit}.")
-    if not is_daytime(camera):
-        st.info("It may be dark there now, so fewer vehicles will be found. "
-                "Daytime cameras work much better.")
-    config = None
-    if st.toggle("Also check lanes (wrong way, counting, congestion)"):
-        st.caption("Operators can turn these cameras, so check that the arrows fit the road.")
-        config = choose_layout(camera_picture(index), camera.drives_on_left)
-    if st.button("Start watching", type="primary"):
+    controls, monitor = st.columns([1, 2], gap="large")
+    screen = monitor.empty()
+    with controls:
+        index = st.selectbox(
+            "Camera", range(len(CAMERAS)), format_func=lambda i: CAMERAS[i].name,
+            key="camera", on_change=forget_results,
+        )
+        camera = CAMERAS[index]
+        live = camera.kind == LIVE
+        with st.container(horizontal=True):
+            st.badge(
+                "Live video" if live else "Newest 10-second clip",
+                icon=":material/videocam:" if live else ":material/update:",
+                color="red" if live else "blue",
+            )
+            st.badge(
+                f"{local_time(camera):%H:%M} there", color="gray",
+                icon=":material/light_mode:" if is_daytime(camera) else ":material/dark_mode:",
+            )
+        if not is_daytime(camera):
+            st.caption("It may be dark there now. RoadGuard finds far fewer vehicles at night.")
+        config, idle = None, camera.picture
+        if st.toggle("Check lanes", help="Finds wrong-way driving, counts vehicles and measures congestion"):
+            picture = camera_picture(index)
+            config = choose_layout(picture, camera.drives_on_left)
+            idle = draw_layout(picture, config)
+        action = st.empty()
+        start = action.button(
+            "Start watching", type="primary", icon=":material/play_arrow:", width="stretch"
+        )
+        st.caption(f"{camera.credit}.")
+    if start:
         def open_source() -> VideoSource | LiveStream:
-            if camera.kind == LIVE:
+            if live:
                 return LiveStream(camera)
-            path, published = download_clip(camera, private_folder())
-            minutes = max(int((datetime.now(timezone.utc) - published).total_seconds() // 60), 0)
-            st.caption(f"This clip was published {minutes} minutes ago.")
+            path, _ = download_clip(camera, private_folder())
             return VideoSource(str(path))
 
-        run_analysis(camera.kind, open_source, config)
+        run_analysis(camera.kind, open_source, config, screen, action)
+    show_screen(screen, idle)
+    show_results((LIVE, "clip"))
 
 
 def upload_page() -> None:
     """Check the visitor's own video."""
+    st.title("Check a video")
     if sign_in_ready() and not signed_in():
         st.write("Sign in to check your own road video. It is free.")
-        st.button("Sign in with Google", type="primary", on_click=st.login)
-        st.caption("Only used to let you in. RoadGuard does not save your name or email address.")
+        st.button(
+            "Sign in with Google", type="primary", icon=":material/login:", on_click=st.login
+        )
+        st.caption("RoadGuard does not save your name or email address. [Privacy](/privacy)")
         return
-    st.caption(
-        f"Up to 100 MB. The first {MAX_SECONDS} seconds are analysed. Your video is only used "
-        f"for this and is deleted {KEEP_SECONDS // 60} minutes after you last used the page. "
-        "Upload only videos you may use."
-    )
+    st.write(f"Upload a road video from a camera that stands still. The first {MAX_SECONDS} seconds are checked.")
+    show_notice()
     upload = st.file_uploader("Road video", ["mp4", "mov", "avi", "mkv", "webm"])
+    st.caption(
+        f"Only you can see it, and it is deleted {KEEP_SECONDS // 60} minutes after you last "
+        "used the page. Upload only videos you are allowed to use."
+    )
     if upload is None:
         return
     path = private_folder() / "upload.video"  # never use the visitor's file name
@@ -333,59 +388,116 @@ def upload_page() -> None:
         forget_results()
         path.write_bytes(upload.getbuffer())
         st.session_state.upload_id = upload.file_id
-    with VideoSource(str(path), MAX_SIDE) as source:
-        picture = source.first_frame.copy()
-    config = None
-    if st.toggle("Check lanes (wrong way, counting, congestion)", value=True):
-        config = choose_layout(picture)
-    if st.button("Start checking", type="primary"):
-        run_analysis(UPLOAD, lambda: VideoSource(str(path), MAX_SIDE), config)
+    try:
+        with VideoSource(str(path), MAX_SIDE) as source:
+            picture = source.first_frame.copy()
+    except RoadGuardError:  # its text contains a folder name of the server
+        st.error("This file cannot be read as a video. Try an MP4 file.", icon=":material/error:")
+        return
+    controls, monitor = st.columns([1, 2], gap="large")
+    screen = monitor.empty()
+    with controls:
+        config, idle = None, picture
+        if st.toggle(
+            "Check lanes", value=True,
+            help="Finds wrong-way driving, counts vehicles and measures congestion",
+        ):
+            config = choose_layout(picture)
+            idle = draw_layout(picture, config)
+        action = st.empty()
+        start = action.button(
+            "Start checking", type="primary", icon=":material/play_arrow:", width="stretch"
+        )
+    if start:
+        run_analysis(UPLOAD, lambda: VideoSource(str(path), MAX_SIDE), config, screen, action)
+    show_screen(screen, idle)
+    show_results((UPLOAD,))
 
 
 def about_page() -> None:
-    """What it is and what it cannot do."""
-    st.image(str(ROOT / "docs" / "demo.gif"))
-    st.caption(
-        "Simulated example: everyone in this clip drives correctly. The legal direction of the "
-        "middle lane was reversed to show what an alert looks like. Clip: G. Edward Johnson, "
-        "[CC BY 4.0](https://creativecommons.org/licenses/by/4.0), "
-        "[source](https://commons.wikimedia.org/wiki/File:I495_towards_i270_spur_from_bradley_blvd_20201123_171152609.webm), "
-        "boxes added."
+    """What it does and what it cannot do."""
+    st.title("How it works")
+    words, demo = st.columns([1, 1], gap="large")
+    words.markdown("""
+**1. Find.** The YOLO26 model finds cars, buses, trucks, motorcycles, bicycles and people in
+every picture.
+
+**2. Follow.** A SORT tracker gives each one a number and follows it from picture to picture.
+
+**3. Judge.** An alert appears only when a vehicle moves against its lane for a full second and
+over at least its own width. Vehicles are counted when they cross the yellow line, and a lane is
+congested when many vehicles move slowly.
+""")
+    demo.image(str(ROOT / "docs" / "demo.gif"), width="stretch")
+    demo.caption(
+        "Simulated alerts: everyone in this clip drives correctly. The legal direction of the "
+        "middle lane was reversed to show what an alert looks like."
     )
+    st.header("What it cannot do")
+    st.markdown("""
+- It does not know rickshaws or CNG auto-rickshaws. It can miss them or call them something else.
+- It misses many vehicles at night, in rain and far from the camera.
+- It cannot tell the speed in km/h, because the cameras are not calibrated.
+- **It makes mistakes.** Always check the picture yourself. Never use an alert alone to accuse or
+  fine anybody, and do not use this site for emergencies.
+""")
+    st.header("Credits")
     st.markdown(f"""
-RoadGuard finds vehicles with the YOLO26 model, follows each one with a SORT tracker and warns
-when a vehicle keeps driving against its lane.
+- Live cameras: [Caltrans](https://cwwp2.dot.ca.gov/vm/streamlist.htm) (California Department of
+  Transportation) and Transport for London. Powered by TfL Open Data. Neither runs or endorses
+  this site.
+- Highway pictures: [I495 towards i270 spur from bradley blvd](https://commons.wikimedia.org/wiki/File:I495_towards_i270_spur_from_bradley_blvd_20201123_171152609.webm)
+  by G. Edward Johnson, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0), cropped, with
+  boxes and labels added.
+- Detection: [Ultralytics YOLO](https://github.com/ultralytics/ultralytics).
+- Built by Ariful Islam Arif for the CodeAlpha AI internship. The code is open source under
+  AGPL-3.0 on [GitHub]({REPO}).
+""")
 
-**What it cannot do**
-- It does not know rickshaws or CNG auto-rickshaws, so it can miss them or give them a wrong name.
-- It misses more vehicles at night, in rain and far from the camera.
-- It makes mistakes. Do not use it to accuse or fine anybody.
 
-**Privacy**: no face recognition, no number plate reading. Files are deleted
+def privacy_page() -> None:
+    """What happens with a visitor's data."""
+    st.title("Privacy")
+    st.markdown(f"""
+**Your videos.** An uploaded video is used only to make your results. Other visitors cannot see
+it. The video, the results and the alert pictures are deleted from the server
 {KEEP_SECONDS // 60} minutes after you last used the page.
 
-Built by Ariful Islam Arif for the CodeAlpha AI internship. The code is open source under AGPL-3.0:
-[GitHub]({REPO}).
+**Your account.** If you sign in with Google, RoadGuard receives your name, email address and
+profile picture. It shows your name on the page and saves none of it. A cookie keeps you signed
+in until you sign out.
+
+**People on the road.** RoadGuard does no face recognition and reads no number plates. Pictures
+from public cameras are deleted in the same way as your videos.
+
+**Other companies.** The site runs on Streamlit Community Cloud in the United States, loads its
+typeface from Google Fonts and shows still pictures directly from Caltrans and Transport for
+London. These services see your IP address, as with any website.
+
+**Questions.** Ask on [GitHub]({REPO}/issues). Issues are public, so leave out private details.
 """)
 
 
 def main() -> None:
-    """Page layout."""
-    st.set_page_config("RoadGuard", "🚦", layout="wide")
-    st.title("RoadGuard")
-    st.write("Watch real traffic cameras, or check your own road video for wrong-way driving and congestion.")
+    """Page frame: menu, page and footer."""
+    st.set_page_config("RoadGuard", str(STATIC / "logo.svg"), layout="wide")
+    st.html(STATIC / "style.css")
+    st.logo(str(STATIC / "wordmark.svg"), size="large")
+    page = st.navigation([
+        st.Page(live_page, title="Live cameras", icon=":material/videocam:", default=True),
+        st.Page(upload_page, title="Check a video", icon=":material/upload:", url_path="check-a-video"),
+        st.Page(about_page, title="How it works", icon=":material/help:", url_path="how-it-works"),
+        st.Page(privacy_page, title="Privacy", icon=":material/lock:", url_path="privacy"),
+    ], position="top")
     show_account()
-    pages = {"Live cameras": live_page, "My video": upload_page, "About": about_page}
-    choice = st.segmented_control(
-        "Page", list(pages), default="Live cameras", required=True, label_visibility="collapsed",
-        on_change=forget_results,
-    )
     try:
-        pages[choice]()
+        page.run()
     except RoadGuardError as error:
-        st.error(str(error))
-    if choice != "About":
-        show_results()
+        st.error(str(error), icon=":material/error:")
+    st.html(
+        '<div class="foot">RoadGuard by Ariful Islam Arif. A student project that can make '
+        f'mistakes. <a href="{REPO}">Source code</a></div>'
+    )
 
 
 main()
