@@ -142,16 +142,13 @@ It uses the same YOLO26 nano model in ONNX format. Without PyTorch, the server s
 
 1. Sign in to [Streamlit Community Cloud](https://share.streamlit.io) with GitHub and create an app from this repo with the main file `webapp/app.py` and Python 3.13.
 2. For the sign-in, create an OAuth client of the type "Web application" in the [Google Cloud console](https://console.cloud.google.com/auth/clients). Add `https://YOUR-APP.streamlit.app/oauth2callback` as an authorised redirect URI.
-3. Put this in the app's **Secrets** setting. Never commit it.
+3. Run this in your own terminal. It asks for your app address and the two Google values, checks them, and copies the finished `[auth]` block to your clipboard. It shows no secret and saves nothing.
 
-```toml
-[auth]
-redirect_uri = "https://YOUR-APP.streamlit.app/oauth2callback"
-cookie_secret = "a long random text"
-client_id = "from Google"
-client_secret = "from Google"
-server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
+```powershell
+python scripts/make_secrets.py
 ```
+
+4. In the app's **Settings > Secrets**, delete everything in the box, paste the block and save. Never commit it.
 
 </details>
 
