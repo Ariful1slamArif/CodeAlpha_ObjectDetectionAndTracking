@@ -1,0 +1,160 @@
+"""Public traffic cameras that anyone may view.
+
+Two kinds are used:
+  * "stream": a real live video stream (Caltrans, California)
+  * "clip":   a 10 second clip that the operator replaces every few minutes
+              (Transport for London)
+
+Visitors choose from this fixed list. The website never opens an address typed
+by a visitor.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+from typing import Iterator
+
+import cv2
+import numpy as np
+
+from roadguard.errors import SourceError
+
+CALTRANS = "Live video: California Department of Transportation (Caltrans)"
+TFL = "Powered by TfL Open Data"
+TIMEOUT_MS = 20_000
+
+
+@dataclass(frozen=True)
+class Camera:
+    """One public camera."""
+
+    name: str
+    kind: str  # "stream" or "clip"
+    url: str
+    timezone: str
+    credit: str
+    drives_on_left: bool = False
+
+
+def _caltrans(name: str, path: str) -> Camera:
+    return Camera(
+        f"California: {name}", "stream",
+        f"https://wzmedia.dot.ca.gov/{path}.stream/playlist.m3u8",
+        "America/Los_Angeles", CALTRANS,
+    )
+
+
+def _tfl(name: str, camera_id: str) -> Camera:
+    return Camera(
+        f"London: {name}", "clip",
+        f"https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/{camera_id}.mp4",
+        "Europe/London", TFL, drives_on_left=True,
+    )
+
+
+CAMERAS = (
+    _caltrans("I-5 at San Juan Creek", "D12/NB5SanJuanCreek"),
+    _caltrans("I-405 at Newland Street", "D12/NB405Newland"),
+    _caltrans("I-405 at Harbor Boulevard", "D12/SB405Harbor"),
+    _caltrans("I-105 at Douglas Street", "D7/CCTV-302"),
+    _tfl("A12 Temple Mills", "00002.00821"),
+    _tfl("A12 Carradale House", "00002.00323"),
+    _tfl("A12 Colville Road", "00002.00823"),
+    _tfl("A2 Falconwood", "00002.00335"),
+)
+
+
+def download_clip(camera: Camera, folder: Path) -> tuple[Path, datetime]:
+    """Get the newest clip. Returns the file and when it was published."""
+    target = folder / "clip.mp4"
+    try:
+        with urllib.request.urlopen(camera.url, timeout=20) as response:
+            target.write_bytes(response.read(20_000_000))
+            published = parsedate_to_datetime(response.headers["Last-Modified"])
+    except (OSError, TypeError, ValueError) as error:
+        raise SourceError(f"{camera.name} is not available right now. Try another camera.") from error
+    return target, published.astimezone(timezone.utc)
+
+
+class LiveStream:
+    """A live stream that always delivers the newest frame.
+
+    Live video arrives in bursts of several seconds. A background thread plays
+    it at normal speed, and frames that the detector has no time for are
+    skipped. This keeps the picture live even on a slow computer.
+    """
+
+    is_webcam = True
+
+    def __init__(self, camera: Camera) -> None:
+        self.name = camera.name
+        self._capture = cv2.VideoCapture(
+            camera.url, cv2.CAP_FFMPEG,
+            [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, TIMEOUT_MS, cv2.CAP_PROP_READ_TIMEOUT_MSEC, TIMEOUT_MS],
+        )
+        ok, frame = self._capture.read() if self._capture.isOpened() else (False, None)
+        if not ok:
+            self._capture.release()
+            raise SourceError(f"{camera.name} is offline right now. Try another camera.")
+        self.height, self.width = frame.shape[:2]
+        # The rate at which frames are expected to be processed, not the
+        # stream's own rate. The tracker uses it to know how long 1 second is.
+        self.fps = 8.0
+        self._latest: tuple[float, np.ndarray] | None = (0.0, frame)
+        self._ended = False
+        self._stop = False
+        self._news = threading.Condition()
+        self._thread = threading.Thread(target=self._play, daemon=True)
+        self._thread.start()
+
+    def _play(self) -> None:
+        """Background thread: read frames and release each at its due time."""
+        rate = self._capture.get(cv2.CAP_PROP_FPS)
+        step = 1 / rate if 1 <= rate <= 120 else 1 / 25
+        clock = time.monotonic()
+        t = 0.0
+        while not self._stop:
+            ok, frame = self._capture.read()
+            if not ok:
+                break
+            t += step
+            wait = clock + t - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            elif wait < -1:
+                clock -= wait  # the stream paused, so continue from now
+            with self._news:
+                self._latest = (t, frame)
+                self._news.notify_all()
+        with self._news:
+            self._ended = True
+            self._news.notify_all()
+        self._capture.release()
+
+    def frames(self, stride: int = 1) -> Iterator[tuple[float, np.ndarray]]:
+        """Yield (time in seconds, newest frame) until the stream ends."""
+        while True:
+            with self._news:
+                self._news.wait_for(
+                    lambda: self._latest is not None or self._ended, timeout=TIMEOUT_MS / 1000
+                )
+                item, self._latest = self._latest, None
+            if item is None:
+                raise SourceError(f"{self.name} stopped sending video. Try another camera.")
+            yield item
+
+    def close(self) -> None:
+        """Stop the background thread, which then releases the stream."""
+        self._stop = True
+
+    def __enter__(self) -> "LiveStream":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()

@@ -19,8 +19,9 @@ FALLBACK_FPS = 30.0
 class VideoSource:
     """A webcam (source "0", "1", ...) or a video file."""
 
-    def __init__(self, source: str | int) -> None:
+    def __init__(self, source: str | int, max_side: int | None = None) -> None:
         self.name = str(source)
+        self._max_side = max_side  # shrink larger frames to this size
         self.is_webcam = self.name.isdigit()
         if self.is_webcam:
             # DirectShow opens webcams much faster than the Windows default.
@@ -45,6 +46,7 @@ class VideoSource:
         if not ok:
             self._capture.release()
             raise SourceError(problem)
+        first = self._shrink(first)
         self._first: np.ndarray | None = first
         self.height, self.width = first.shape[:2]
         fps = self._capture.get(cv2.CAP_PROP_FPS)
@@ -72,11 +74,20 @@ class VideoSource:
         while frame is not None:
             if index % stride == 0:
                 t = time.monotonic() - start if self.is_webcam else index / self.fps
-                yield t, frame
+                yield t, self._shrink(frame)
             index += 1
             ok, frame = self._capture.read()
             if not ok:
                 break
+
+    def _shrink(self, frame: np.ndarray) -> np.ndarray:
+        """Make a frame smaller if its longest side is over the limit."""
+        longest = max(frame.shape[:2])
+        if self._max_side is None or longest <= self._max_side:
+            return frame
+        scale = self._max_side / longest
+        size = (round(frame.shape[1] * scale), round(frame.shape[0] * scale))
+        return cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
 
     def close(self) -> None:
         """Release the camera or file."""
