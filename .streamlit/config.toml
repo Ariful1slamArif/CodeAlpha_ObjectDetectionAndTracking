@@ -1,0 +1,11 @@
+[theme]
+base = "light"
+primaryColor = "#257de0"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+# Only this computer can open the dashboard, because it can use the webcam.
+address = "localhost"
+maxUploadSize = 500
