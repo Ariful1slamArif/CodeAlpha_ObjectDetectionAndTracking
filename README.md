@@ -4,6 +4,8 @@ RoadGuard turns an ordinary road camera or a recorded video into a traffic safet
 
 I built this for the **CodeAlpha AI internship**, Task 4: Object Detection and Tracking.
 
+**[Open the live demo](https://roadguard-arif.streamlit.app)**: watch real traffic cameras or check your own road video, with nothing to install. If the app is asleep, press the button on the page and wait a moment.
+
 ![RoadGuard demo](docs/demo.gif)
 
 > The wrong-way alerts in this demo are **simulated**. Everyone in the clip drives correctly. I reversed the legal direction of the middle lane in the config to show what an alert looks like.
@@ -122,10 +124,10 @@ Upload a video or pick the webcam, watch it being processed, then look at the co
 
 ## Website
 
-The website lets anyone try RoadGuard without installing anything:
+The website, **[roadguard-arif.streamlit.app](https://roadguard-arif.streamlit.app)**, lets anyone try RoadGuard without installing anything:
 
 - **Live cameras.** Watch public traffic cameras with detection on top. The California cameras are real live streams. The London cameras are 10-second clips that Transport for London replaces every few minutes.
-- **My video.** Upload a road video of up to 100 MB. The first 60 seconds are analysed. This page asks for a Google sign-in when the owner has set it up.
+- **Check a video.** Upload a road video of up to 100 MB. The first 60 seconds are analysed. This page asks for a Google sign-in when the owner has set it up.
 
 Run it on your computer:
 
