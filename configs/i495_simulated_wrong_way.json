@@ -1,0 +1,26 @@
+{
+  "camera": "SIMULATED violation: I-270 direction reversed on purpose",
+  "frame_size": [1920, 1080],
+  "lanes": [
+    {
+      "name": "I-495 inbound",
+      "polygon": [[548, 500], [660, 500], [745, 560], [880, 750], [1085, 1080], [225, 1080], [420, 770], [530, 590]],
+      "direction": [[660, 720], [660, 940]],
+      "medium_count": 5, "high_count": 10, "slow_px_per_s": 40.0
+    },
+    {
+      "name": "I-270 (simulated)",
+      "polygon": [[770, 510], [900, 510], [1000, 565], [1400, 780], [1900, 1080], [1095, 1080], [890, 740], [800, 570]],
+      "direction": [[1200, 920], [1040, 720]],
+      "medium_count": 5, "high_count": 10, "slow_px_per_s": 40.0
+    },
+    {
+      "name": "Outbound",
+      "polygon": [[960, 505], [1120, 520], [1400, 570], [1920, 690], [1920, 960], [1640, 810], [1200, 620], [1000, 540]],
+      "direction": [[1700, 760], [1400, 645]],
+      "medium_count": 5, "high_count": 10, "slow_px_per_s": 40.0
+    }
+  ],
+  "counting_line": [[440, 708], [1700, 575]],
+  "direction_labels": {"down": "inbound", "up": "outbound"}
+}
